@@ -15,6 +15,12 @@
 namespace ImGuiMenu
 {
 	static const ImVec4 kGoldHeader{ 0.78f, 0.62f, 0.30f, 1.0f };
+	static float s_scale = 1.0f;
+
+	static ImVec2 Scaled(float x, float y)
+	{
+		return { std::round(x * s_scale), std::round(y * s_scale) };
+	}
 
 	 // Helper wrappers
 
@@ -173,7 +179,7 @@ namespace ImGuiMenu
 		HelpMarker("Override the game's default locked pitch angles.");
 
 		if (*a_overrideLockedPitch) {
-			ImGui::Indent(10.0f);
+			ImGui::Indent(10.0f * s_scale);
 			ImGui::TextColored(kGoldHeader, "Standard");
 			SliderSetting("Locked Pitch Close", a_lockedPitchClose, -89.0f, 89.0f, a_anyChanged);
 			SliderSetting("Locked Pitch Far", a_lockedPitchFar, -89.0f, 89.0f, a_anyChanged);
@@ -187,7 +193,7 @@ namespace ImGuiMenu
 			ImGui::TextColored(kGoldHeader, "Alt (Controller)");
 			SliderSetting("Alt Pitch Close", a_lockedAltPitchClose, -89.0f, 89.0f, a_anyChanged);
 			SliderSetting("Alt Pitch Far", a_lockedAltPitchFar, -89.0f, 89.0f, a_anyChanged);
-			ImGui::Unindent(10.0f);
+			ImGui::Unindent(10.0f * s_scale);
 		}
 	}
 
@@ -217,7 +223,7 @@ namespace ImGuiMenu
 		HelpMarker("Override the game's default zoom limits.");
 
 		if (*a_overrideZoom) {
-			ImGui::Indent(10.0f);
+			ImGui::Indent(10.0f * s_scale);
 			ImGui::TextColored(kGoldHeader, "Standard");
 			DragSetting("Zoom Min", a_zoomMin, 0.1f, 0.0f, 100.0f, a_anyChanged);
 			DragSetting("Zoom Max", a_zoomMax, 0.1f, 0.0f, 100.0f, a_anyChanged);
@@ -234,7 +240,7 @@ namespace ImGuiMenu
 			DragSetting("Alt Zoom Min", a_altZoomMin, 0.1f, 0.0f, 100.0f, a_anyChanged);
 			DragSetting("Alt Zoom Max", a_altZoomMax, 0.1f, 0.0f, 100.0f, a_anyChanged);
 			ClampZoomPair(a_altZoomMin, a_altZoomMax, a_anyChanged);
-			ImGui::Unindent(10.0f);
+			ImGui::Unindent(10.0f * s_scale);
 		}
 	}
 
@@ -251,7 +257,7 @@ namespace ImGuiMenu
 		HelpMarker("Override the game's field of view settings.");
 
 		if (*a_overrideFOV) {
-			ImGui::Indent(10.0f);
+			ImGui::Indent(10.0f * s_scale);
 			ImGui::TextColored(kGoldHeader, "Standard");
 			SliderSetting("FOV Close", a_fovClose, 10.0f, 120.0f, a_anyChanged);
 			SliderSetting("FOV Far", a_fovFar, 10.0f, 120.0f, a_anyChanged);
@@ -264,7 +270,7 @@ namespace ImGuiMenu
 			ImGui::TextColored(kGoldHeader, "Alt (Controller)");
 			SliderSetting("Alt FOV Close", a_altFOVClose, 10.0f, 120.0f, a_anyChanged);
 			SliderSetting("Alt FOV Far", a_altFOVFar, 10.0f, 120.0f, a_anyChanged);
-			ImGui::Unindent(10.0f);
+			ImGui::Unindent(10.0f * s_scale);
 		}
 	}
 
@@ -278,10 +284,10 @@ namespace ImGuiMenu
 		HelpMarker("Override the camera offset multipliers.");
 
 		if (*a_overrideOffset) {
-			ImGui::Indent(10.0f);
+			ImGui::Indent(10.0f * s_scale);
 			DragSetting("Horizontal Offset Mult", a_horizontalMult, 0.01f, -5.0f, 5.0f, a_anyChanged);
 			DragSetting("Vertical Offset Mult", a_verticalMult, 0.01f, -5.0f, 5.0f, a_anyChanged);
-			ImGui::Unindent(10.0f);
+			ImGui::Unindent(10.0f * s_scale);
 		}
 	}
 
@@ -558,7 +564,7 @@ namespace ImGuiMenu
 
 		if (ImGui::CollapsingHeader(headerId)) {
 			ImGui::PushID(headerId);
-			ImGui::Indent(4.0f);
+			ImGui::Indent(4.0f * s_scale);
 
 			// Build name list from map keys
 			std::vector<std::string> names;
@@ -608,7 +614,7 @@ namespace ImGuiMenu
 
 				if (ImGui::BeginPopup("ConfirmDelete")) {
 					ImGui::Text("Delete profile \"%s\"?", hasSelection ? names[a_selectedIdx].c_str() : "");
-					if (ImGui::Button("Yes", ImVec2(60, 0))) {
+					if (ImGui::Button("Yes", Scaled(60, 0))) {
 						if (hasSelection) {
 							a_profiles.erase(names[a_selectedIdx]);
 							a_selectedIdx = a_profiles.empty() ? -1 : 0;
@@ -618,7 +624,7 @@ namespace ImGuiMenu
 						ImGui::CloseCurrentPopup();
 					}
 					ImGui::SameLine();
-					if (ImGui::Button("No", ImVec2(60, 0))) {
+					if (ImGui::Button("No", Scaled(60, 0))) {
 						ImGui::CloseCurrentPopup();
 					}
 					ImGui::EndPopup();
@@ -662,7 +668,7 @@ namespace ImGuiMenu
 				if (!nameOk) ImGui::EndDisabled();
 			}
 
-			ImGui::Unindent(4.0f);
+			ImGui::Unindent(4.0f * s_scale);
 			ImGui::PopID();
 		}
 
@@ -893,9 +899,9 @@ namespace ImGuiMenu
 			HelpMarker("Override the default right stick deadzone.");
 
 			if (*a_settings->OverrideRightStickDeadzone) {
-				ImGui::Indent(10.0f);
+				ImGui::Indent(10.0f * s_scale);
 				SliderSetting("Deadzone", a_settings->NewDeadzone, 0.0f, 0.95f, a_anyChanged, "%.3f");
-				ImGui::Unindent(10.0f);
+				ImGui::Unindent(10.0f * s_scale);
 			}
 
 			ImGui::PopID();
@@ -1160,7 +1166,7 @@ namespace ImGuiMenu
 		const auto& cd = debugData.cameraDef;
 
 		if (ImGui::CollapsingHeader("Camera Object State", ImGuiTreeNodeFlags_DefaultOpen)) {
-			ImGui::Indent(10.0f);
+			ImGui::Indent(10.0f * s_scale);
 
 			if (cam.valid) {
 				DrawVec3ReadOnly("Camera Root Pos", cam.cameraRootPos);
@@ -1193,11 +1199,11 @@ namespace ImGuiMenu
 				ImGui::TextDisabled("No active camera object");
 			}
 
-			ImGui::Unindent(10.0f);
+			ImGui::Unindent(10.0f * s_scale);
 		}
 
 		if (ImGui::CollapsingHeader("Camera Definition")) {
-			ImGui::Indent(10.0f);
+			ImGui::Indent(10.0f * s_scale);
 
 			if (cd.valid) {
 				ImGui::Text("CameraDefinition*: 0x%p", cd.ptr);
@@ -1248,11 +1254,11 @@ namespace ImGuiMenu
 				ImGui::TextDisabled("CameraDefinition unavailable");
 			}
 
-			ImGui::Unindent(10.0f);
+			ImGui::Unindent(10.0f * s_scale);
 		}
 
 		if (ImGui::CollapsingHeader("Player / Game State", ImGuiTreeNodeFlags_DefaultOpen)) {
-			ImGui::Indent(10.0f);
+			ImGui::Indent(10.0f * s_scale);
 
 			ImGui::Text("Player ID: %d", debugData.playerId);
 			ImGui::Text("Controller Mode: %s", debugData.isControllerMode ? "Yes" : "No");
@@ -1260,11 +1266,11 @@ namespace ImGuiMenu
 			ImGui::Text("Camera Singleton*: 0x%p", debugData.cameraSingletonPtr);
 			ImGui::Text("UnkSingleton*: 0x%p", debugData.unkSingletonPtr);
 
-			ImGui::Unindent(10.0f);
+			ImGui::Unindent(10.0f * s_scale);
 		}
 
 		if (ImGui::CollapsingHeader("Derived Character Heading", ImGuiTreeNodeFlags_DefaultOpen)) {
-			ImGui::Indent(10.0f);
+			ImGui::Indent(10.0f * s_scale);
 
 			if (debugData.hasEntityRotation) {
 				ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f), "Entity Rotation Available (offset +0x%X)", debugData.entityTransformOffset);
@@ -1296,47 +1302,47 @@ namespace ImGuiMenu
 				ImGui::Spacing();
 				ImGui::TextColored(kGoldHeader, "Compass");
 				ImVec2 compassCenter = ImGui::GetCursorScreenPos();
-				const float radius = 50.0f;
-				compassCenter.x += radius + 10.0f;
-				compassCenter.y += radius + 5.0f;
-				ImGui::Dummy(ImVec2(radius * 2 + 20, radius * 2 + 15));
+				const float radius = 50.0f * s_scale;
+				compassCenter.x += radius + 18.f * s_scale;
+				compassCenter.y += radius + 20.f * s_scale;
+				ImGui::Dummy(Scaled(136, 140));
 
 				auto* drawList = ImGui::GetWindowDrawList();
 				drawList->AddCircle(compassCenter, radius, IM_COL32(100, 100, 100, 200), 32);
 
-				drawList->AddText(ImVec2(compassCenter.x - 3, compassCenter.y - radius - 14), IM_COL32(180, 180, 180, 255), "N");
-				drawList->AddText(ImVec2(compassCenter.x - 3, compassCenter.y + radius + 2), IM_COL32(180, 180, 180, 255), "S");
-				drawList->AddText(ImVec2(compassCenter.x + radius + 4, compassCenter.y - 6), IM_COL32(180, 180, 180, 255), "E");
-				drawList->AddText(ImVec2(compassCenter.x - radius - 12, compassCenter.y - 6), IM_COL32(180, 180, 180, 255), "W");
+				drawList->AddText(ImVec2(compassCenter.x - 3 * s_scale, compassCenter.y - radius - 14 * s_scale), IM_COL32(180, 180, 180, 255), "N");
+				drawList->AddText(ImVec2(compassCenter.x - 3 * s_scale, compassCenter.y + radius + 2 * s_scale), IM_COL32(180, 180, 180, 255), "S");
+				drawList->AddText(ImVec2(compassCenter.x + radius + 4 * s_scale, compassCenter.y - 6 * s_scale), IM_COL32(180, 180, 180, 255), "E");
+				drawList->AddText(ImVec2(compassCenter.x - radius - 12 * s_scale, compassCenter.y - 6 * s_scale), IM_COL32(180, 180, 180, 255), "W");
 
 				// Character heading line (green)
 				float screenAngle = debugData.derivedHeadingRad;
 				ImVec2 headingEnd;
-				headingEnd.x = compassCenter.x + sinf(screenAngle) * (radius - 5);
-				headingEnd.y = compassCenter.y - cosf(screenAngle) * (radius - 5);
-				drawList->AddLine(compassCenter, headingEnd, IM_COL32(50, 255, 50, 255), 2.5f);
+				headingEnd.x = compassCenter.x + sinf(screenAngle) * (radius - 5 * s_scale);
+				headingEnd.y = compassCenter.y - cosf(screenAngle) * (radius - 5 * s_scale);
+				drawList->AddLine(compassCenter, headingEnd, IM_COL32(50, 255, 50, 255), 2.5f * s_scale);
 
 				// Camera direction line (blue)
 				ImVec2 camEnd;
-				camEnd.x = compassCenter.x + sinf(camForCompass) * (radius - 5);
-				camEnd.y = compassCenter.y - cosf(camForCompass) * (radius - 5);
-				drawList->AddLine(compassCenter, camEnd, IM_COL32(80, 140, 255, 255), 2.0f);
+				camEnd.x = compassCenter.x + sinf(camForCompass) * (radius - 5 * s_scale);
+				camEnd.y = compassCenter.y - cosf(camForCompass) * (radius - 5 * s_scale);
+				drawList->AddLine(compassCenter, camEnd, IM_COL32(80, 140, 255, 255), 2.0f * s_scale);
 
 				// Entity heading line (orange/red)
 				if (debugData.hasEntityRotation) {
 					ImVec2 entityEnd;
-					entityEnd.x = compassCenter.x + sinf(debugData.entityHeadingRad) * (radius - 5);
-					entityEnd.y = compassCenter.y - cosf(debugData.entityHeadingRad) * (radius - 5);
-					drawList->AddLine(compassCenter, entityEnd, IM_COL32(255, 120, 50, 255), 2.0f);
+					entityEnd.x = compassCenter.x + sinf(debugData.entityHeadingRad) * (radius - 5 * s_scale);
+					entityEnd.y = compassCenter.y - cosf(debugData.entityHeadingRad) * (radius - 5 * s_scale);
+					drawList->AddLine(compassCenter, entityEnd, IM_COL32(255, 120, 50, 255), 2.0f * s_scale);
 				}
 
 				// Behind-entity target angle where camera should be placed
 				if (debugData.hasBehindEntityAngle) {
 					const float behindForCompass = (debugData.behindEntityAngleDeg - camOffsetDeg) * CameraTweaks::DEG_TO_RAD;
 					ImVec2 behindEnd;
-					behindEnd.x = compassCenter.x + sinf(behindForCompass) * (radius - 10);
-					behindEnd.y = compassCenter.y - cosf(behindForCompass) * (radius - 10);
-					drawList->AddLine(compassCenter, behindEnd, IM_COL32(255, 255, 80, 180), 1.5f);
+					behindEnd.x = compassCenter.x + sinf(behindForCompass) * (radius - 10 * s_scale);
+					behindEnd.y = compassCenter.y - cosf(behindForCompass) * (radius - 10 * s_scale);
+					drawList->AddLine(compassCenter, behindEnd, IM_COL32(255, 255, 80, 180), 1.5f * s_scale);
 				}
 
 				ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.2f, 1.0f), "Green = Character Heading");
@@ -1362,11 +1368,11 @@ namespace ImGuiMenu
 				ImGui::TextDisabled("Heading not available yet (move your character)");
 			}
 
-			ImGui::Unindent(10.0f);
+			ImGui::Unindent(10.0f * s_scale);
 		}
 
 		if (ImGui::CollapsingHeader("Character Entity Explorer")) {
-			ImGui::Indent(10.0f);
+			ImGui::Indent(10.0f * s_scale);
 
 			ImGui::Text("GetCharacter result: 0x%llX", debugData.characterPtr);
 			ImGui::Text("GetCharacter singleton: 0x%p", debugData.getCharacterSingletonPtr);
@@ -1393,7 +1399,7 @@ namespace ImGuiMenu
 				static int ptrScanRange = 0x100;
 				ImGui::SliderInt("Ptr Scan Range", &ptrScanRange, 0x40, 0x400, "0x%X");
 
-				if (ImGui::BeginChild("##PtrMap", ImVec2(0, 200), true)) {
+				if (ImGui::BeginChild("##PtrMap", Scaled(0, 200), true)) {
 					for (int off = 0; off <= ptrScanRange; off += 8) {
 						uintptr_t val = 0;
 						if (!CameraTweaks::SafeReadPtr(debugData.characterPtr + off, val)) continue;
@@ -1534,7 +1540,7 @@ namespace ImGuiMenu
 						ImGui::TextColored(ImVec4(0.4f, 1.0f, 0.4f, 1.0f), "Found %d match(es) for pos (%.1f, %.1f, %.1f):",
 							static_cast<int>(scanResults.size()), scanPos.x, scanPos.y, scanPos.z);
 
-						if (ImGui::BeginChild("##MemScanResults", ImVec2(0, 300), true)) {
+						if (ImGui::BeginChild("##MemScanResults", Scaled(0, 300), true)) {
 							for (int i = 0; i < static_cast<int>(scanResults.size()); ++i) {
 								const auto& r = scanResults[i];
 								ImGui::PushID(i);
@@ -1588,8 +1594,8 @@ namespace ImGuiMenu
 				ImGui::DragInt("View Start Offset", &rawViewStart, 4, 0, 0x4000, "0x%X");
 				ImGui::SliderInt("Float Count", &rawViewCount, 8, 128);
 
-				if (ImGui::BeginChild("##FloatDump", ImVec2(0, 300), true, ImGuiWindowFlags_HorizontalScrollbar)) {
-					ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4, 2));
+				if (ImGui::BeginChild("##FloatDump", Scaled(0, 300), true, ImGuiWindowFlags_HorizontalScrollbar)) {
+					ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, Scaled(4, 2));
 					for (int i = 0; i < rawViewCount; ++i) {
 						int off = rawViewStart + i * 4;
 						float val;
@@ -1612,11 +1618,11 @@ namespace ImGuiMenu
 				ImGui::TextDisabled("Character entity not available (not in-game or GetCharacter returned null)");
 			}
 
-			ImGui::Unindent(10.0f);
+			ImGui::Unindent(10.0f * s_scale);
 		}
 
 		if (ImGui::CollapsingHeader("Singleton Pointers & Offsets")) {
-			ImGui::Indent(10.0f);
+			ImGui::Indent(10.0f * s_scale);
 
 			// Function pointers
 			ImGui::Text("GetCurrentCameraDefinition: 0x%p", Hooks::Offsets::GetCurrentCameraDefinition);
@@ -1642,15 +1648,17 @@ namespace ImGuiMenu
 			ImGui::Text("explorationCameraOffset: 0x%X", Hooks::Offsets::explorationCameraOffset);
 			ImGui::Text("combatCameraOffset: 0x%X", Hooks::Offsets::combatCameraOffset);
 
-			ImGui::Unindent(10.0f);
+			ImGui::Unindent(10.0f * s_scale);
 		}
 	}
 
 	 // Theme
 
-	void ApplyBG3Theme()
+	void ApplyBG3Theme(float a_scale)
 	{
+		s_scale = a_scale;
 		ImGuiStyle& style = ImGui::GetStyle();
+		style = ImGuiStyle{};
 		ImVec4* colors = style.Colors;
 
 		style.WindowRounding = 6.0f;
@@ -1743,10 +1751,11 @@ namespace ImGuiMenu
 		colors[ImGuiCol_TextSelectedBg]        = ImVec4(0.52f, 0.42f, 0.22f, 0.35f);
 		colors[ImGuiCol_DragDropTarget]        = ImVec4(0.86f, 0.68f, 0.30f, 0.90f);
 
-		ImGui::GetIO().FontGlobalScale = 1.05f;
+		style.ScaleAllSizes(s_scale);
+		style.MouseCursorScale = s_scale;
 	}
 
-	void Draw()
+	void Draw(bool a_resetLayout, bool& a_open)
 	{
 		auto* settings = Settings::Main::GetSingleton();
 		bool anyChanged = false;
@@ -1755,12 +1764,17 @@ namespace ImGuiMenu
 			LoadProfilesFromFile();
 		}
 
-		ImGui::SetNextWindowSize(ImVec2(540, 720), ImGuiCond_FirstUseEver);
-		ImGui::SetNextWindowPos(ImVec2(40, 40), ImGuiCond_FirstUseEver);
+		const auto display = ImGui::GetIO().DisplaySize;
+		const float margin = std::min({ 40.f * s_scale, display.x * 0.04f, display.y * 0.04f });
+		const ImVec2 maxSize(display.x - 2 * margin, display.y - 2 * margin);
+		const auto initial = Scaled(620, 760);
+		const auto condition = a_resetLayout ? ImGuiCond_Always : ImGuiCond_FirstUseEver;
+		ImGui::SetNextWindowSize({ std::min(initial.x, maxSize.x), std::min(initial.y, maxSize.y) }, condition);
+		ImGui::SetNextWindowPos({ margin, margin }, condition);
 
 		ImGuiWindowFlags windowFlags = ImGuiWindowFlags_NoCollapse;
 
-		if (!ImGui::Begin("Native Camera Tweaks###BG3CamTweaks", nullptr, windowFlags)) {
+		if (!ImGui::Begin("Native Camera Tweaks###BG3CamTweaks", &a_open, windowFlags) || !a_open) {
 			ImGui::End();
 			return;
 		}
@@ -1773,12 +1787,13 @@ namespace ImGuiMenu
 			ImGui::TextDisabled("v%d.%d.%d", Plugin::Version / 10000, (Plugin::Version / 100) % 100, Plugin::Version % 100);
 			{
 				const auto& keyName = *settings->ToggleMenuKey;
-				ImGui::TextDisabled("Press [%s] to toggle this menu", keyName.c_str());
+				ImGui::TextDisabled("Press [%s] to toggle this menu or [Esc] to close", keyName.c_str());
 			}
 			ImGui::Separator();
 			ImGui::Spacing();
 		}
 
+		ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x * 0.50f);
 		if (ImGui::BeginTabBar("##MainTabs", ImGuiTabBarFlags_None)) {
 			if (ImGui::BeginTabItem("General")) {
 				DrawGeneralSection(settings, anyChanged);
@@ -1809,6 +1824,7 @@ namespace ImGuiMenu
 
 			ImGui::EndTabBar();
 		}
+		ImGui::PopItemWidth();
 
 		ImGui::Spacing();
 		ImGui::Separator();
@@ -1819,7 +1835,7 @@ namespace ImGuiMenu
 			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.52f, 0.42f, 0.20f, 1.00f));
 			ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.62f, 0.50f, 0.24f, 1.00f));
 
-			if (ImGui::Button("Save to File", ImVec2(130, 28))) {
+			if (ImGui::Button("Save to File", Scaled(130, 28))) {
 				SaveSettingsToFile(settings);
 			}
 			if (ImGui::IsItemHovered()) {
@@ -1828,7 +1844,7 @@ namespace ImGuiMenu
 
 			ImGui::SameLine();
 
-			if (ImGui::Button("Reload from File", ImVec2(140, 28))) {
+			if (ImGui::Button("Reload from File", Scaled(140, 28))) {
 				settings->Load();
 				LoadProfilesFromFile();
 				s_saveStatusTimer = 0.0f;

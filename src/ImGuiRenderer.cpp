@@ -1,5 +1,6 @@
 #include "ImGuiRenderer.h"
 
+#include "ImGuiDisplay.h"
 #include "ImGuiMenu.h"
 #include "Settings.h"
 
@@ -21,25 +22,37 @@ namespace ImGuiRenderer
 {
 	using PFN_Present = HRESULT(WINAPI*)(IDXGISwapChain*, UINT, UINT);
 	using PFN_ResizeBuffers = HRESULT(WINAPI*)(IDXGISwapChain*, UINT, UINT, UINT, DXGI_FORMAT, UINT);
+	using PFN_SetColorSpace1 = HRESULT(WINAPI*)(IDXGISwapChain3*, DXGI_COLOR_SPACE_TYPE);
 
 	static PFN_Present oPresent = nullptr;
 	static PFN_ResizeBuffers oResizeBuffers = nullptr;
+	static PFN_SetColorSpace1 oSetColorSpace1 = nullptr;
 	static WNDPROC oWndProc = nullptr;
 
 	static ID3D11Device* g_device = nullptr;
 	static ID3D11DeviceContext* g_context = nullptr;
 	static ID3D11RenderTargetView* g_rtv = nullptr;
+	static IDXGISwapChain* g_chain = nullptr;
+	static ImVec2 g_bufferSize;
+	static DXGI_FORMAT g_format = DXGI_FORMAT_UNKNOWN;
 	static HWND g_hwnd = nullptr;
 
 	static bool g_initialized = false;
-	static bool g_menuOpen = false;
+	static std::atomic<bool> g_menuOpen = false;
+	static bool g_consumeEscape = false;
 
 	static void CreateRenderTarget(IDXGISwapChain* a_swapChain)
 	{
 		ID3D11Texture2D* backBuffer = nullptr;
 		a_swapChain->GetBuffer(0, IID_PPV_ARGS(&backBuffer));
 		if (backBuffer) {
-			g_device->CreateRenderTargetView(backBuffer, nullptr, &g_rtv);
+			D3D11_TEXTURE2D_DESC desc{};
+			backBuffer->GetDesc(&desc);
+			g_bufferSize = { static_cast<float>(desc.Width), static_cast<float>(desc.Height) };
+			g_format = desc.Format;
+			if (FAILED(g_device->CreateRenderTargetView(backBuffer, nullptr, &g_rtv))) {
+				WARN("Failed to create the menu render target")
+			}
 			backBuffer->Release();
 		}
 	}
@@ -95,6 +108,17 @@ namespace ImGuiRenderer
 
 	static LRESULT WINAPI WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
 	{
+		// Keep the entire closing keystroke out of the game's pause menu.
+		if (wParam == VK_ESCAPE) {
+			if (msg == WM_KEYDOWN && !(lParam & 0x40000000)) {
+				g_consumeEscape = g_menuOpen.exchange(false);
+			}
+			if (g_consumeEscape && (msg == WM_KEYDOWN || msg == WM_CHAR || msg == WM_KEYUP)) {
+				if (msg == WM_KEYUP) g_consumeEscape = false;
+				return 0;
+			}
+		}
+
 		if (msg == WM_KEYDOWN && wParam == s_cachedToggleVK.load(std::memory_order_relaxed) && !(lParam & 0x40000000)) {
 			g_menuOpen = !g_menuOpen;
 			if (g_menuOpen) {
@@ -135,17 +159,41 @@ namespace ImGuiRenderer
 		return CallWindowProc(oWndProc, hWnd, msg, wParam, lParam);
 	}
 
-	static void InitImGui(IDXGISwapChain* a_swapChain)
+	static bool BindSwapChain(IDXGISwapChain* a_swapChain)
 	{
-		DXGI_SWAP_CHAIN_DESC desc;
-		a_swapChain->GetDesc(&desc);
+		DXGI_SWAP_CHAIN_DESC desc{};
+		if (FAILED(a_swapChain->GetDesc(&desc)) || !desc.OutputWindow || (g_initialized && desc.OutputWindow != g_hwnd)) {
+			return false;
+		}
+		ID3D11Device* device = nullptr;
+		if (FAILED(a_swapChain->GetDevice(IID_PPV_ARGS(&device)))) {
+			return false;
+		}
+		CleanupRenderTarget();
+		if (device != g_device) {
+			if (g_initialized) {
+				ImGuiDisplay::Shutdown();
+				ImGui_ImplDX11_Shutdown();
+				g_context->Release();
+				g_device->Release();
+			}
+			g_device = device;
+			g_device->GetImmediateContext(&g_context);
+			if (g_initialized) {
+				ImGui_ImplDX11_Init(g_device, g_context);
+			}
+		} else {
+			device->Release();
+		}
 		g_hwnd = desc.OutputWindow;
-
-		a_swapChain->GetDevice(IID_PPV_ARGS(&g_device));
-		g_device->GetImmediateContext(&g_context);
-
+		g_chain = a_swapChain;
 		CreateRenderTarget(a_swapChain);
+		return true;
+	}
 
+	bool InitWindow(HWND window)
+	{
+		g_hwnd = window;
 		IMGUI_CHECKVERSION();
 		ImGui::CreateContext();
 
@@ -154,39 +202,82 @@ namespace ImGuiRenderer
 		io.IniFilename = nullptr;  // Don't save imgui.ini
 		io.MouseDrawCursor = false;
 
-		ImGuiMenu::ApplyBG3Theme();
-
-		ImGui_ImplWin32_Init(g_hwnd);
-		ImGui_ImplDX11_Init(g_device, g_context);
+		if (!ImGui_ImplWin32_Init(g_hwnd)) {
+			ImGui::DestroyContext();
+			return false;
+		}
 
 		oWndProc = reinterpret_cast<WNDPROC>(SetWindowLongPtr(g_hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(WndProc)));
 
-		g_initialized = true;
+		if (!oWndProc) {
+			ImGui_ImplWin32_Shutdown();
+			ImGui::DestroyContext();
+			return false;
+		}
 		RefreshToggleKey();
 
 		INFO("ImGui initialized successfully")
+		return true;
+	}
+
+	void ShutdownWindow()
+	{
+		g_menuOpen = false;
+		g_consumeEscape = false;
+		if (oWndProc && IsWindow(g_hwnd)) {
+			SetWindowLongPtr(g_hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(oWndProc));
+		}
+		oWndProc = nullptr;
+		g_hwnd = nullptr;
+		ImGuiDisplay::Shutdown();
+		ImGui_ImplWin32_Shutdown();
+		ImGui::DestroyContext();
+	}
+
+	bool DrawFrame(ImVec2 bufferSize, void (*newFrame)())
+	{
+		if (!g_menuOpen) return false;
+		ImGui_ImplWin32_NewFrame();
+		const auto size = ImGui::GetIO().DisplaySize;
+		if (size.x < 1.f || size.y < 1.f || bufferSize.x > 4.f * size.x || bufferSize.y > 4.f * size.y) return false;
+		const bool resetLayout = ImGuiDisplay::UpdateLayout(bufferSize);
+		newFrame();
+		ImGui::NewFrame();
+		ImGui::GetIO().MouseDrawCursor = true;
+		bool open = true;
+		ImGuiMenu::Draw(resetLayout, open);
+		if (!open) g_menuOpen = false;
+		if (!g_menuOpen) {
+			ImGui::EndFrame();
+			return false;
+		}
+		return true;
 	}
 
 	static HRESULT WINAPI HookPresent(IDXGISwapChain* a_swapChain, UINT a_syncInterval, UINT a_flags)
 	{
+		if ((a_flags & DXGI_PRESENT_TEST) || (a_swapChain != g_chain && !BindSwapChain(a_swapChain))) {
+			return oPresent(a_swapChain, a_syncInterval, a_flags);
+		}
 		if (!g_initialized) {
-			InitImGui(a_swapChain);
+			if (!InitWindow(g_hwnd)) return oPresent(a_swapChain, a_syncInterval, a_flags);
+			ImGui_ImplDX11_Init(g_device, g_context);
+			g_initialized = true;
 		}
 
-		if (g_menuOpen) {
-			ImGui_ImplDX11_NewFrame();
-			ImGui_ImplWin32_NewFrame();
-			ImGui::NewFrame();
-
-			ImGui::GetIO().MouseDrawCursor = true;
-
-			ImGuiMenu::Draw();
-
-			ImGui::Render();
-			g_context->OMSetRenderTargets(1, &g_rtv, nullptr);
-			ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
-		} else {
-			ImGui::GetIO().MouseDrawCursor = false;
+		if (!g_rtv) {
+			g_menuOpen = false;
+		}
+		if (DrawFrame(g_bufferSize, ImGui_ImplDX11_NewFrame)) {
+			DXGI_COLOR_SPACE_TYPE space = DXGI_COLOR_SPACE_CUSTOM;
+			UINT bytes = sizeof(space);
+			if (FAILED(a_swapChain->GetPrivateData(ImGuiDisplay::ColorSpaceKey, &bytes, &space))) {
+				space = DXGI_COLOR_SPACE_CUSTOM;
+			}
+			const auto output = ImGuiDisplay::SelectOutput(g_format, space);
+			if (!ImGuiDisplay::Render(g_context, g_rtv, output)) {
+				g_menuOpen = false;
+			}
 		}
 
 		return oPresent(a_swapChain, a_syncInterval, a_flags);
@@ -194,12 +285,24 @@ namespace ImGuiRenderer
 
 	static HRESULT WINAPI HookResizeBuffers(IDXGISwapChain* a_swapChain, UINT a_bufferCount, UINT a_width, UINT a_height, DXGI_FORMAT a_format, UINT a_flags)
 	{
+		if (!g_initialized || a_swapChain != g_chain) {
+			return oResizeBuffers(a_swapChain, a_bufferCount, a_width, a_height, a_format, a_flags);
+		}
 		CleanupRenderTarget();
 
 		HRESULT hr = oResizeBuffers(a_swapChain, a_bufferCount, a_width, a_height, a_format, a_flags);
 
 		CreateRenderTarget(a_swapChain);
 
+		return hr;
+	}
+
+	static HRESULT WINAPI HookSetColorSpace1(IDXGISwapChain3* chain, DXGI_COLOR_SPACE_TYPE space)
+	{
+		const HRESULT hr = oSetColorSpace1(chain, space);
+		if (SUCCEEDED(hr)) {
+			chain->SetPrivateData(ImGuiDisplay::ColorSpaceKey, sizeof(space), &space);
+		}
 		return hr;
 	}
 
@@ -258,6 +361,12 @@ namespace ImGuiRenderer
 		void** swapChainVtable = *reinterpret_cast<void***>(tempSwapChain);
 		void* presentAddr = swapChainVtable[8];       // IDXGISwapChain::Present
 		void* resizeBuffersAddr = swapChainVtable[13]; // IDXGISwapChain::ResizeBuffers
+		void* setColorSpaceAddr = nullptr;
+		IDXGISwapChain3* chain3 = nullptr;
+		if (SUCCEEDED(tempSwapChain->QueryInterface(IID_PPV_ARGS(&chain3)))) {
+			setColorSpaceAddr = (*reinterpret_cast<void***>(chain3))[38]; // IDXGISwapChain3::SetColorSpace1
+			chain3->Release();
+		}
 
 		// Clean up
 		tempContext->Release();
@@ -282,6 +391,10 @@ namespace ImGuiRenderer
 			return;
 		}
 
+		if (!setColorSpaceAddr || MH_CreateHook(setColorSpaceAddr, &HookSetColorSpace1, reinterpret_cast<void**>(&oSetColorSpace1)) != MH_OK) {
+			WARN("Menu color space detection will use the back-buffer format")
+		}
+
 		if (MH_EnableHook(MH_ALL_HOOKS) != MH_OK) {
 			ERROR("ImGui Init: Failed to enable hooks")
 			return;
@@ -294,14 +407,11 @@ namespace ImGuiRenderer
 	{
 		MH_DisableHook(MH_ALL_HOOKS);
 		MH_Uninitialize();
+		ShutdownVulkan();
 
 		if (g_initialized) {
-			if (oWndProc && g_hwnd) {
-				SetWindowLongPtr(g_hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(oWndProc));
-			}
 			ImGui_ImplDX11_Shutdown();
-			ImGui_ImplWin32_Shutdown();
-			ImGui::DestroyContext();
+			ShutdownWindow();
 			CleanupRenderTarget();
 			if (g_context) {
 				g_context->Release();
@@ -311,6 +421,7 @@ namespace ImGuiRenderer
 				g_device->Release();
 				g_device = nullptr;
 			}
+			g_chain = nullptr;
 			g_initialized = false;
 		}
 	}

@@ -12,9 +12,17 @@
         "xbyak",
         {
             "name": "imgui",
-            "features": ["dx11-binding", "win32-binding"]
+            "features": ["dx11-binding", "win32-binding", "vulkan-binding"]
+        },
+        {
+            "name": "glslang",
+            "host": true,
+            "features": ["tools"]
         },
         "minhook"
+    ],
+    "overrides": [
+        { "name": "imgui", "version": "1.92.8#1" }
     ],
     "builtin-baseline": "66affb04e3b889a3210f7f24bef2fa93a557fa62"
 }

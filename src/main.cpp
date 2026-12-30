@@ -15,6 +15,12 @@ unsigned int __stdcall InitThread(void* param)
 
 unsigned int __stdcall ImGuiInitThread(void* param)
 {
+	wchar_t path[MAX_PATH]{};
+	if (GetModuleFileNameW(nullptr, path, MAX_PATH) && _wcsicmp(std::filesystem::path(path).filename().c_str(), L"bg3.exe") == 0) {
+		ImGuiRenderer::InitVulkan();
+		return 0;
+	}
+
 	INFO("ImGui init thread: waiting for D3D11/DXGI...")
 	while (!GetModuleHandleA("d3d11.dll") || !GetModuleHandleA("dxgi.dll")) {
 		Sleep(100);
@@ -26,38 +32,41 @@ unsigned int __stdcall ImGuiInitThread(void* param)
 	return 0;
 }
 
-BOOL APIENTRY DllMain(HMODULE a_hModule, DWORD a_ul_reason_for_call, LPVOID a_lpReserved)
+void InitializeMod()
 {
-	if (a_ul_reason_for_call == DLL_PROCESS_ATTACH) {
 #ifndef NDEBUG
-		while (!IsDebuggerPresent()) {
-			Sleep(100);
-		}
+	while (!IsDebuggerPresent()) {
+		Sleep(100);
+	}
 #endif
 
-		// stuff
-		dku::Logger::Init(Plugin::NAME, std::to_string(Plugin::Version));
+	// stuff
+	dku::Logger::Init(Plugin::NAME, std::to_string(Plugin::Version));
 
-		INFO("process : {}", dku::Hook::GetProcessName(::GetCurrentProcessId()))
-	    const auto processPath = dku::Hook::GetProcessPath(::GetCurrentProcessId());
-		INFO("process path : {}", processPath)
+	INFO("process : {}", dku::Hook::GetProcessName(::GetCurrentProcessId()))
+	const auto processPath = dku::Hook::GetProcessPath(::GetCurrentProcessId());
+	INFO("process path : {}", processPath)
 
-		std::string productVersion;
-		if (Utils::GetProductVersion(processPath, productVersion)) {
-			INFO("process version : {}", productVersion)
-		} else {
-			WARN("process version not found!")
-		}
-
-		const auto settings = Settings::Main::GetSingleton();
-		settings->Load();
-
-		_beginthreadex(NULL, 0, InitThread, NULL, 0, NULL);
-
-		Hooks::Install();
-
-		_beginthreadex(NULL, 0, ImGuiInitThread, NULL, 0, NULL);
+	std::string productVersion;
+	if (Utils::GetProductVersion(processPath, productVersion)) {
+		INFO("process version : {}", productVersion)
+	} else {
+		WARN("process version not found!")
 	}
 
-	return TRUE;
+	const auto settings = Settings::Main::GetSingleton();
+	settings->Load();
+
+	_beginthreadex(NULL, 0, InitThread, NULL, 0, NULL);
+	_beginthreadex(NULL, 0, ImGuiInitThread, NULL, 0, NULL);
+
+	Hooks::Install();
+}
+
+extern "C" __declspec(dllexport) BOOL WINAPI Init()
+{
+    static std::once_flag init_once;
+    std::call_once(init_once, [] { InitializeMod(); });
+
+    return TRUE;
 }

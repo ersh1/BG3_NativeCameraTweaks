@@ -84,6 +84,10 @@ endmacro()
 find_package(spdlog CONFIG REQUIRED)
 find_package(imgui CONFIG REQUIRED)
 find_package(minhook CONFIG REQUIRED)
+find_program(GLSLANG_VALIDATOR glslangValidator
+	HINTS "${VCPKG_INSTALLED_DIR}/${VCPKG_HOST_TRIPLET}/tools/glslang"
+	      "${VCPKG_INSTALLED_DIR}/x64-windows/tools/glslang"
+	REQUIRED)
 find_dependency_path(DKUtil include/DKUtil/Logger.hpp)
 
 # cmake target
@@ -97,6 +101,17 @@ add_library(
 		.clang-format
 		vcpkg.json
 )
+
+# Embed the Vulkan shaders so the same DLL works with either game executable.
+foreach(mode IN ITEMS SRGB HDR10 SCRGB)
+	set(shader "${CMAKE_CURRENT_BINARY_DIR}/include/Menu${mode}.h")
+	add_custom_command(OUTPUT "${shader}"
+		COMMAND "${GLSLANG_VALIDATOR}" -V "-DMENU_${mode}" --vn "Menu${mode}"
+			-o "${shader}" "${CMAKE_CURRENT_SOURCE_DIR}/src/Menu.frag"
+		DEPENDS src/Menu.frag
+		VERBATIM)
+	target_sources(${PROJECT_NAME} PRIVATE "${shader}")
+endforeach()
 
 # include dir
 target_include_directories(
@@ -116,8 +131,11 @@ target_link_libraries(
 		imgui::imgui
 		minhook::minhook
 		d3d11
+		d3dcompiler
 		dxgi
+		delayimp
 )
+target_link_options(${PROJECT_NAME} PRIVATE /DELAYLOAD:vulkan-1.dll)
 
 # compiler def
 if (MSVC)
