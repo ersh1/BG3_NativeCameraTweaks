@@ -4,6 +4,44 @@
 
 namespace Settings
 {
+	toml::table Main::Snapshot()
+	{
+		toml::table result;
+		auto collect = [&](auto& setting) {
+			auto section = result.insert(setting.get_section(), toml::table{}).first;
+			section->second.as_table()->insert(setting.get_key(), *setting);
+		};
+		auto add = [&](auto&... settings) { (collect(settings), ...); };
+
+		add(UnlockedPitchInitialValue, UnlockedPitchClampSpeed, UnlockedPitchLimitClipping,
+			UnlockedPitchFloorOffset, ResetZoomOnZoneChange, ReduceCameraLag, WatchForConfigChanges, ToggleMenuKey,
+			EnableDebugMode);
+		add(ExplorationUnlockPitch, ExplorationKeepTacticalPitchLocked, ExplorationUnlockedPitchMin,
+			ExplorationUnlockedPitchMax, ExplorationOverrideLockedPitch, ExplorationLockedPitchClose,
+			ExplorationLockedPitchFar, ExplorationLockedTacticalPitchClose, ExplorationLockedTacticalPitchFar,
+			ExplorationLockedAltPitchClose, ExplorationLockedAltPitchFar);
+		add(ExplorationOverrideZoom, ExplorationZoomMin, ExplorationZoomMax, ExplorationTacticalZoomMin,
+			ExplorationTacticalZoomMax, ExplorationAltZoomMin, ExplorationAltZoomMax);
+		add(ExplorationOverrideFOV, ExplorationFOVClose, ExplorationFOVFar, ExplorationTacticalFOV,
+			ExplorationAltFOVClose, ExplorationAltFOVFar);
+		add(ExplorationOverrideOffset, ExplorationHorizontalOffsetMult, ExplorationVerticalOffsetMult);
+		add(ExplorationAlignBehindOnSwitch, ExplorationAlignBehindNPC, ExplorationDisableCameraPan);
+		add(CombatUnlockPitch, CombatKeepTacticalPitchLocked, CombatUnlockedPitchMin, CombatUnlockedPitchMax,
+			CombatOverrideLockedPitch, CombatLockedPitchClose, CombatLockedPitchFar, CombatLockedTacticalPitchClose,
+			CombatLockedTacticalPitchFar, CombatLockedAltPitchClose, CombatLockedAltPitchFar);
+		add(CombatOverrideZoom, CombatZoomMin, CombatZoomMax, CombatTacticalZoomMin, CombatTacticalZoomMax,
+			CombatAltZoomMin, CombatAltZoomMax);
+		add(CombatOverrideFOV, CombatFOVClose, CombatFOVFar, CombatTacticalFOV, CombatAltFOVClose, CombatAltFOVFar);
+		add(CombatOverrideOffset, CombatHorizontalOffsetMult, CombatVerticalOffsetMult);
+		add(CombatAlignBehindOnSwitch, CombatAlignBehindNPC, CombatDisableCameraPan);
+		add(MouseCameraRotationMult, MousePitchMult, MouseZoomMult, InvertMousePitch);
+		add(KeyboardCameraRotationMult);
+		add(ControllerCameraRotationMult, ControllerPitchMult, ControllerZoomMult, InvertControllerPitch,
+			SwapZoomAndPitch, UseRightStickPressForZoom);
+		add(OverrideRightStickDeadzone, NewDeadzone);
+		return result;
+	}
+
 	void Main::Load() noexcept
 	{
 		WriteLocker locker(Lock);
@@ -115,6 +153,7 @@ namespace Settings
 		config.Load();
 
 		Validate();
+		savedSettings = Snapshot();
 
 		INFO("Config loaded."sv)
 

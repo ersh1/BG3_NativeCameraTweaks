@@ -8,6 +8,13 @@ namespace Settings
 {
 	using namespace DKUtil::Alias;
 
+	struct ProfileEdit
+	{
+		std::string group;
+		std::string name;
+		const toml::table* values = nullptr;  // Null deletes the selected profile.
+	};
+
 	class Main : public DKUtil::model::Singleton<Main>
 	{
 	public:
@@ -114,12 +121,15 @@ namespace Settings
 		SharedLock Lock;
 
 		void Load() noexcept;
+		std::optional<std::string> Save(const std::optional<ProfileEdit>& a_profile = std::nullopt);
 		void Validate() noexcept;
 		bool bChanged = false;
 
 		void WatchForChanges();
 
 	private:
+		toml::table Snapshot();
+		toml::table savedSettings;
 		TomlConfig config = COMPILE_PROXY(CONFIG_PATH);
 	};
 
