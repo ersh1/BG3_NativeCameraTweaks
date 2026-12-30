@@ -4,6 +4,124 @@
 #include "Settings.h"
 #include "Utils.h"
 
+namespace
+{
+	// TODO: Untested for controller. May be too aggressive.
+	bool IsPanDetachInput(Hooks::Offsets::InputID a_inputId)
+	{
+		switch (a_inputId) {
+		//case Hooks::Offsets::InputID::kPanInput2:
+		case Hooks::Offsets::InputID::kPanInput17:
+		case Hooks::Offsets::InputID::kPanInput18:
+		case Hooks::Offsets::InputID::kPanInput19:
+		case Hooks::Offsets::InputID::kPanInput20:
+		case Hooks::Offsets::InputID::kPanInput21:
+		case Hooks::Offsets::InputID::kPanInput22:
+		//case Hooks::Offsets::InputID::kPanInput29:
+		//case Hooks::Offsets::InputID::kPanInput30:
+		//case Hooks::Offsets::InputID::kPanInput31:
+		//case Hooks::Offsets::InputID::kPanInput32:
+		//case Hooks::Offsets::InputID::kPanInput98:
+		case Hooks::Offsets::InputID::kPanInput99:
+		case Hooks::Offsets::InputID::kPanInput100:
+		case Hooks::Offsets::InputID::kPanInput101:
+		case Hooks::Offsets::InputID::kPanInput102:
+		case Hooks::Offsets::InputID::kPanInput217:
+			return true;
+		default:
+			return false;
+		}
+	}
+
+	void SuppressCameraPan(RE::CameraObject* a_cameraObject)
+	{
+		if (!a_cameraObject) {
+			return;
+		}
+
+		a_cameraObject->horizontalPanDelta = 0.f;
+		a_cameraObject->verticalPanDelta = 0.f;
+		a_cameraObject->desiredCameraRootPos = a_cameraObject->cameraRootPos;
+	}
+
+	void SuppressCameraPan(RE::UnkObject* a_cameraState)
+	{
+		if (!a_cameraState) {
+			return;
+		}
+
+		SuppressCameraPan(a_cameraState->currentCameraObject);
+		if (a_cameraState->currentCameraObject2 != a_cameraState->currentCameraObject) {
+			SuppressCameraPan(a_cameraState->currentCameraObject2);
+		}
+	}
+
+	void LogPotentialPanInput(Hooks::Offsets::InputID a_inputId, RE::UnkObject* a_cameraState)
+	{
+		static std::mutex s_loggedInputsLock;
+		static std::unordered_set<int32_t> s_loggedInputs;
+
+		const auto maybeLog = [&](RE::CameraObject* a_cameraObject) {
+			if (!a_cameraObject) {
+				return;
+			}
+
+			const bool bHasPanDelta = std::fabs(a_cameraObject->horizontalPanDelta) > 0.0001f || std::fabs(a_cameraObject->verticalPanDelta) > 0.0001f;
+			const bool bHasDetachedRoot = std::fabs(a_cameraObject->desiredCameraRootPos.x - a_cameraObject->cameraRootPos.x) > 0.0001f ||
+				std::fabs(a_cameraObject->desiredCameraRootPos.y - a_cameraObject->cameraRootPos.y) > 0.0001f ||
+				std::fabs(a_cameraObject->desiredCameraRootPos.z - a_cameraObject->cameraRootPos.z) > 0.0001f;
+
+			if (!bHasPanDelta && !bHasDetachedRoot) {
+				return;
+			}
+
+			const auto rawInputId = static_cast<int32_t>(a_inputId);
+			std::lock_guard lock(s_loggedInputsLock);
+			if (s_loggedInputs.emplace(rawInputId).second) {
+				INFO("Potential pan/detach input observed: id={} pan=({}, {}) rootDelta=({}, {}, {})",
+					rawInputId,
+					a_cameraObject->horizontalPanDelta,
+					a_cameraObject->verticalPanDelta,
+					a_cameraObject->desiredCameraRootPos.x - a_cameraObject->cameraRootPos.x,
+					a_cameraObject->desiredCameraRootPos.y - a_cameraObject->cameraRootPos.y,
+					a_cameraObject->desiredCameraRootPos.z - a_cameraObject->cameraRootPos.z);
+			}
+		};
+
+		if (!a_cameraState) {
+			return;
+		}
+
+		maybeLog(a_cameraState->currentCameraObject);
+		if (a_cameraState->currentCameraObject2 != a_cameraState->currentCameraObject) {
+			maybeLog(a_cameraState->currentCameraObject2);
+		}
+	}
+
+	void* BlockPanDetachInput(RE::UnkObject* a_cameraState, uintptr_t a_inputData, Hooks::Offsets::InputID a_inputId)
+	{
+		static std::mutex s_loggedBlockedInputsLock;
+		static std::unordered_set<int32_t> s_loggedBlockedInputs;
+		static thread_local int16_t s_suppressedResult = 0;
+
+		if (a_inputData != 0) {
+			*reinterpret_cast<float*>(a_inputData + 0x14) = 0.f;
+			*reinterpret_cast<float*>(a_inputData + 0x18) = 0.f;
+		}
+
+		SuppressCameraPan(a_cameraState);
+
+		const auto rawInputId = static_cast<int32_t>(a_inputId);
+		std::lock_guard lock(s_loggedBlockedInputsLock);
+		if (s_loggedBlockedInputs.emplace(rawInputId).second) {
+			INFO("Blocking pan input id {} before detach handling", rawInputId);
+		}
+
+		s_suppressedResult = 0;
+		return &s_suppressedResult;
+	}
+}
+
 namespace Hooks
 {
 	void Install()
@@ -19,15 +137,24 @@ namespace Hooks
 		const auto cameraTweaks = CameraTweaks::GetSingleton();
 		const auto currentPlayer = cameraContext->currentPlayer;
 		auto currentCameraObject = cameraContext->currentCameraObject;
-		const int16_t playerId = currentPlayer->playerId_38;
 		cameraTweaks->SetCurrentPlayer(currentPlayer);
 		cameraTweaks->SetCurrentCamera(currentCameraObject);
 
 		const auto settings = Settings::Main::GetSingleton();
-		if (*settings->ReduceCameraLag) {
+		const bool bInCombat = currentCameraObject && (currentCameraObject->cameraModeFlags & RE::CameraModeFlags::kCombat);
+		bool bDisablePan;
+		bool bReduceCameraLag;
+		{
+			ReadLocker locker(settings->Lock);
+			bDisablePan = bInCombat ? *settings->CombatDisableCameraPan : *settings->ExplorationDisableCameraPan;
+			bReduceCameraLag = *settings->ReduceCameraLag;
+		}
+
+		if (bReduceCameraLag && currentPlayer && currentCameraObject) {
+			const int16_t playerId = currentPlayer->playerId_38;
 			cameraTweaks->AddSecondsSinceCharacterChange(playerId, cameraTweaks->GetDeltaTime());
 
-			if (currentPlayer && Offsets::UnkPlayerSingletonPtr && *Offsets::UnkPlayerSingletonPtr && Offsets::GetCharacter) {
+			if (Offsets::UnkPlayerSingletonPtr && *Offsets::UnkPlayerSingletonPtr && Offsets::GetCharacter) {
 				uintptr_t playerMgr = reinterpret_cast<uintptr_t>(*Offsets::UnkPlayerSingletonPtr);
 				uintptr_t newCharacter = Offsets::GetCharacter(playerMgr, playerId);
 				uintptr_t activeCharacter = cameraTweaks->GetActiveCharacter(playerId);
@@ -51,7 +178,13 @@ namespace Hooks
 			currentCameraObject->unkCameraRootPosB = currentCameraObject->unkCameraRootPosB.Lerp(currentCameraObject->cameraRootPos, alpha);
 		}
 
+		if (bDisablePan) {
+			SuppressCameraPan(cameraContext);
+		}
 		_UpdateCamera(a1, a2, a3, cameraContext);
+		if (bDisablePan) {
+			SuppressCameraPan(cameraContext);
+		}
 
 		// Prevents a rare bug where the camera zooms out to infinity.
 		if (currentCameraObject) {
@@ -59,7 +192,7 @@ namespace Hooks
 			const bool desired_zoom_allowed = currentCameraObject->desiredZoom >= -MAX_ALLOWED_ZOOM && currentCameraObject->desiredZoom <= MAX_ALLOWED_ZOOM;
 			const bool current_zoom_allowed = currentCameraObject->currentZoom_160 >= -MAX_ALLOWED_ZOOM && currentCameraObject->currentZoom_160 <= MAX_ALLOWED_ZOOM;
 			if (!desired_zoom_allowed || !current_zoom_allowed) {
-				const auto settings = Settings::Main::GetSingleton();
+				ReadLocker locker(settings->Lock);
 				float fallbackZoom = MAX_ALLOWED_ZOOM;
 				const auto cameraMode = cameraTweaks->GetCurrentCameraMode(currentCameraObject);
 				switch (cameraMode) {
@@ -80,12 +213,20 @@ namespace Hooks
 				currentCameraObject->currentZoom_160 = fallbackZoom;
 			}
 		}
+
+		cameraTweaks->UpdateDebugData();
 	}
 
 	void* Hooks::Hook_HandleCameraInput(uint64_t a1, uint64_t a2, RE::UnkObject* a3, uintptr_t a4)
     {
 		const Offsets::InputID inputId = *reinterpret_cast<Offsets::InputID*>(a4);
 		const bool bIsInControllerMode = *Offsets::bIsInControllerMode;
+
+		const bool bInCombatInput = a3->currentCameraObject2 && (a3->currentCameraObject2->cameraModeFlags & RE::CameraModeFlags::kCombat);
+		const bool bDisablePanInput = bInCombatInput ? *Settings::Main::GetSingleton()->CombatDisableCameraPan : *Settings::Main::GetSingleton()->ExplorationDisableCameraPan;
+		if (bDisablePanInput && IsPanDetachInput(inputId)) {
+			return BlockPanDetachInput(a3, a4, inputId);
+		}
 
 		auto* settings = Settings::Main::GetSingleton();
 
@@ -176,7 +317,12 @@ namespace Hooks
 		}
 
 		// call original
-		return _HandleCameraInput(a1, a2, a3, a4);
+		auto* result = _HandleCameraInput(a1, a2, a3, a4);
+		if (bDisablePanInput) {
+			LogPotentialPanInput(inputId, a3);
+			SuppressCameraPan(a3);
+		}
+		return result;
     }
 
     float Hooks::Hook_CalculateCameraPitch(RE::CameraObject* a_cameraObject, uint8_t a2, uint8_t a3)
