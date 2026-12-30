@@ -1,5 +1,6 @@
 #include "CameraTweaksAPI.h"
 #include "CameraTweaksManager.h"
+#include "ImGuiRenderer.h"
 
 namespace
 {
@@ -9,8 +10,9 @@ namespace
 	}
 
 	CameraTweaksApi api{
-		.version = 1,
+		.version = 2,
 		.SetDesiredPitch = &SetDesiredPitch,
+		.IsSettingsMenuOpen = &ImGuiRenderer::IsMenuOpen,
 	};
 }
 
